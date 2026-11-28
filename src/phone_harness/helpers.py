@@ -1185,6 +1185,25 @@ def enter_screen_time_code(
         with redact_actions("Screen Time code confirmation"):
             _tap_passcode_digits(client(), code, pad_tree)
         _invalidate_tree()
+        if not _wait_for_text_to_disappear(
+            "Verify New Screen Time Passcode",
+            timeout=_SCREEN_TIME_CONFIRM_TIMEOUT,
+            exact=True,
+        ):
+            raise WDAError(
+                "Screen Time did not finish the four-digit confirmation; "
+                "the existing viewer was kept."
+            )
+        if wait_for_text("Change Screen Time Passcode", timeout=5, exact=True) is None:
+            raise WDAError(
+                "Screen Time did not return to its passcode settings after "
+                "confirmation; the existing viewer was kept."
+            )
+        if find_text("Enter New Screen Time Passcode", exact=True):
+            raise WDAError(
+                "Screen Time did not accept the confirmed passcode; "
+                "the existing viewer was kept."
+            )
         code_accepted = True
 
         _promote_screen_time_viewer(staging_path, output_path, backup_path)
@@ -1776,6 +1795,24 @@ def send_message(contact: str, text: str) -> dict:
 # that already costs 0.22s inside an app and 3.0-5.7s on the Home Screen — the
 # rest is the read's own duration, which is what actually paces this loop.
 _TEXT_POLL = 0.25
+
+
+_SCREEN_TIME_CONFIRM_TIMEOUT = 5.0
+
+
+def _wait_for_text_to_disappear(
+    text: str, timeout: float, interval: float = _TEXT_POLL, exact: bool = False
+) -> bool:
+    """Poll until `text` leaves the screen, returning False on timeout."""
+    deadline = time.monotonic() + timeout
+    while True:
+        started = time.monotonic()
+        _invalidate_tree()
+        if not find_text(text, exact=exact):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(_duty_rest(started, interval, deadline))
 
 
 def wait_for_text(

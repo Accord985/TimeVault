@@ -120,7 +120,7 @@ to this repository), then build by running:
 python scripts/generate_screen_time_code.py
 ```
 
-The script generates a zero-padded four-digit code and builds a Windows
+The script generates a four-digit code and builds a Windows
 executable at that path. Launch it to see an immediate countdown in a small,
 always-on-top window; the code appears when the 7 seconds are up. The code is
 embedded in the executable; you may block it on the computer (like using Cold Turkey).

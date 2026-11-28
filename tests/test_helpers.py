@@ -3329,7 +3329,7 @@ def test_screen_time_typing_error_keeps_previous_viewer(tmp_path, monkeypatch):
         helpers,
         "wait_for_text",
         lambda text, **_kwargs: {"text": text}
-        if text == "Screen Time Passcode"
+        if text == "Enter New Screen Time Passcode"
         else None,
     )
     monkeypatch.setattr(helpers, "ui_tree", lambda: {})
@@ -3341,6 +3341,60 @@ def test_screen_time_typing_error_keeps_previous_viewer(tmp_path, monkeypatch):
     monkeypatch.setattr(helpers, "_tap_passcode_digits", disconnected)
 
     with pytest.raises(WDAError, match="phone disconnected"):
+        helpers.enter_screen_time_code(set_directly=True)
+
+    assert viewer.read_bytes() == b"old viewer"
+    assert list(tmp_path.glob("*.pending-*.exe")) == []
+
+
+def test_incomplete_screen_time_confirmation_keeps_previous_viewer(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    viewer = tmp_path / "RevealCode.exe"
+    viewer.write_bytes(b"old viewer")
+
+    def build(_code, destination, *, expected_location):
+        assert expected_location == viewer
+        Path(destination).write_bytes(b"new viewer")
+
+    builder = SimpleNamespace(
+        configured_output_path=lambda: viewer,
+        build_screen_time_code_viewer=build,
+    )
+    spec = SimpleNamespace(loader=SimpleNamespace(exec_module=lambda _module: None))
+    monkeypatch.setattr(
+        helpers.importlib.util, "spec_from_file_location", lambda *_args: spec
+    )
+    monkeypatch.setattr(helpers.importlib.util, "module_from_spec", lambda _spec: builder)
+    monkeypatch.setattr(helpers, "open_app", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        helpers,
+        "find_text",
+        lambda text, exact=False: (
+            [{"x": 10, "y": 20}]
+            if text in ("Screen Time", "Lock Screen Time Settings")
+            else [{"text": text}]
+            if text == "Verify New Screen Time Passcode"
+            else []
+        ),
+    )
+    monkeypatch.setattr(helpers, "tap_text", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(helpers, "tap", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        helpers,
+        "wait_for_text",
+        lambda text, **_kwargs: {"text": text}
+        if text in ("Enter New Screen Time Passcode", "Verify New Screen Time Passcode")
+        else None,
+    )
+    monkeypatch.setattr(helpers, "ui_tree", lambda: {})
+    monkeypatch.setattr(helpers, "client", lambda: object())
+    monkeypatch.setattr(helpers, "_tap_passcode_digits", lambda *_args: None)
+    monkeypatch.setattr(helpers, "_SCREEN_TIME_CONFIRM_TIMEOUT", 0)
+
+    with pytest.raises(WDAError, match="four-digit confirmation"):
         helpers.enter_screen_time_code(set_directly=True)
 
     assert viewer.read_bytes() == b"old viewer"
@@ -3385,19 +3439,20 @@ def test_rejected_previous_screen_time_code_stops_before_new_code(
         helpers,
         "wait_for_text",
         lambda text, **_kwargs: {"text": text}
-        if text == "Enter Screen Time Passcode"
+        if text == "Enter Old Screen Time Passcode"
         else None,
     )
     monkeypatch.setattr(helpers, "ui_tree", lambda: {})
     monkeypatch.setattr(helpers, "client", lambda: object())
-    monkeypatch.setattr(helpers, "ocr", lambda: [{"text": "Incorrect Passcode"}])
 
     def record_digits(_client, code, _tree):
         entered_codes.append(code)
 
     monkeypatch.setattr(helpers, "_tap_passcode_digits", record_digits)
 
-    with pytest.raises(WDAError, match="previous Screen Time code was rejected"):
+    with pytest.raises(
+        WDAError, match="new Screen Time code prompt did not appear"
+    ):
         helpers.enter_screen_time_code(previous_code="1234")
 
     assert entered_codes == ["1234"]
